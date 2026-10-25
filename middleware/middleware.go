@@ -3,7 +3,7 @@ package middleware
 import (
 	"net/http"
 	"time"
-	"wallet-api/storage" // Update this if your module name is different
+	"wallet-api/storage"
 )
 
 func RateLimiterMiddleware(cache storage.CacheStorage) func(http.Handler) http.Handler {

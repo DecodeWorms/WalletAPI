@@ -17,7 +17,9 @@ import (
 func main() {
 	// Load the system configuration
 	cfg := config.NewConfig()
+	// Set context to be default
 	ctx := context.Background()
+	// Connecting to Postgres Database
 	dataStorage, err := storage.NewPostgresStore(ctx, cfg.DbUrl)
 	if err != nil {
 		log.Printf("error connecting to database %v", err)
@@ -36,6 +38,13 @@ func main() {
 	walletService := service.NewWalletService(dataStorage, CacheStore)
 	// Initialize the wallet handler
 	walletHandler := handler.NewWalletHandler(walletService)
+	// Initialize Outbox Worker(publisher)
+	var brokers = []string{"localhost:9092"}
+	outboxService := service.NewOutboxWorker(dataStorage, brokers)
+	go outboxService.Start(ctx)
+	// Initialize the consumer group
+	consumerService := service.NewConsumer(brokers)
+	go consumerService.Start(ctx)
 
 	// A server that intercepts FE calls
 	router := http.NewServeMux()

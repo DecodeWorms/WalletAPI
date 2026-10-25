@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"log"
 	"time"
 	"wallet-api/model"
 	"wallet-api/storage"
@@ -24,6 +25,8 @@ type WalletRepository interface {
 
 	// Step 5: Execute the actual atomic database transaction
 	ExecuteTransfer(ctx context.Context, fromWalletID, toWalletID uuid.UUID, amount int, reference string) error
+	GetPendingOutboxEvent(ctx context.Context, limit int) ([]model.OutboxEvents, error)
+	MarkOutboxEventProcessed(ctx context.Context, ID uuid.UUID) error
 }
 
 type Wallet struct {
@@ -74,7 +77,9 @@ func (s *WalletService) GetWalletBalance(ctx context.Context, walletID string) (
 	}
 	data, err := json.Marshal(d)
 	if err == nil {
-		_ = s.cache.Set(ctx, "user:"+walletID, data, 30*time.Second)
+		if cacheErr := s.cache.Set(ctx, "user:"+walletID, data, 30*time.Second); err != nil {
+			log.Printf("Redis failed to cache data %v", cacheErr)
+		}
 	}
 	return &d, nil
 }

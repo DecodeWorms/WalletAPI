@@ -2,10 +2,10 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
 	"time"
@@ -47,16 +47,15 @@ func NewPostgresStore(ctx context.Context, dbUrl string) (*PostgresStore, error)
 
 // TransactionExists checks if a reference ID is already in the ledger
 func (s *PostgresStore) TransactionExists(ctx context.Context, reference string) (bool, error) {
-	query := "SELECT reference FROM transactions WHERE reference=$1"
-	row := s.db.QueryRow(ctx, query, reference)
+	query := "SELECT EXISTS(SELECT 1 FROM transactions WHERE reference=$1)"
 
-	err := row.Scan(&reference)
-	if err == pgx.ErrNoRows {
-		return false, nil // transaction has not happened yet
-	} else if err != nil {
-		return false, err // database crashed
+	var exists bool
+	err := s.db.QueryRow(ctx, query, reference).Scan(&exists)
+	if err != nil {
+		return false, err
 	}
-	return true, nil
+
+	return exists, nil
 }
 
 // GetWalletByID fetches a wallet
@@ -110,7 +109,7 @@ func (s *PostgresStore) ExecuteTransfer(ctx context.Context, fromWalletID, toWal
 		return fmt.Errorf("failed to lock receiver wallet: %w", err)
 	}
 
-	// Ensure the receiver amount does not crash our system
+	// Ensure the receiver amount does not crash our system when it receives the fund
 	subRes, err := addCheck(toBalance, amount)
 	if err != nil {
 		return err
@@ -135,13 +134,58 @@ func (s *PostgresStore) ExecuteTransfer(ctx context.Context, fromWalletID, toWal
 	if err != nil {
 		return err
 	}
-	// 7. If everything succeeded, commit!
+
+	// 7. Save events data to the outbox_events
+	eventData := map[string]any{
+		"sender_waller":   fromWalletID,
+		"receiver_wallet": toWalletID,
+		"amount":          amount,
+		"reference":       reference,
+		"time_stamp":      time.Now(),
+	}
+	jsonData, err := json.Marshal(eventData)
+	if err != nil {
+		return err
+	}
+
+	outboxQuery := "INSERT INTO outbox_events(aggregate_type,aggregate_id, event_type, payload,status) VALUES($1, $2, $3, $4, $5)"
+	_, err = tx.Exec(ctx, outboxQuery, "WALLET", reference, "transfer.completed", jsonData, "PENDING")
+	if err != nil {
+		return fmt.Errorf("failed to insert into outbox_event %v", err)
+	}
+
+	// 8. If everything succeeded, commit!
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	return nil
 }
+func (s *PostgresStore) GetPendingOutboxEvent(ctx context.Context, limit int) ([]model.OutboxEvents, error) {
+	query := "SELECT id, aggregate_type, aggregate_id, event_type, payload FROM outbox_events WHERE status='PENDING' ORDER BY created_at ASC LIMIT $1 FOR UPDATE SKIP LOCKED"
+	rows, err := s.db.Query(ctx, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []model.OutboxEvents
+	for rows.Next() {
+		var out model.OutboxEvents
+		if err := rows.Scan(&out.ID, &out.AggregateType, &out.AggregateID, &out.EventType, &out.Payload); err != nil {
+			return nil, err
+		}
+		result = append(result, out)
+	}
+	return result, nil
+}
 
+func (s *PostgresStore) MarkOutboxEventProcessed(ctx context.Context, ID uuid.UUID) error {
+	query := "UPDATE outbox_events SET status='PROCESSED',  processed_at=NOW() WHERE id=$1"
+	_, err := s.db.Exec(ctx, query, ID)
+	if err != nil {
+		return err
+	}
+	return nil
+}
 func addCheck(a, b int) (int, error) {
 	c := a + b
 	if c < a || c < b {
