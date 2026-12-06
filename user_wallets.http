@@ -21,7 +21,7 @@ X-Idempotency-key: 2223-XXX-WDCF
   "from_wallet_id": "e2a5fbf4-70db-4ded-b264-a1d0aa362314",
   "to_wallet_id": "11111111-1111-1111-1111-111111111111",
   "amount": 10000,
-  "reference": "REF-SUNDAY-004"
+  "reference": "REF-SUNDAY-005"
 }
 
 ###

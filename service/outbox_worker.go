@@ -4,25 +4,29 @@ import (
 	"context"
 	"github.com/segmentio/kafka-go"
 	"log"
+	"sync"
 	"time"
+	"wallet-api/model"
 )
 
 type OutboxWorker struct {
-	store   WalletRepository
-	brokers []string
-	writer  *kafka.Writer
+	store        WalletRepository
+	brokers      []string
+	writer       *kafka.Writer
+	numOfWorkers int
 }
 
 func NewOutboxWorker(store WalletRepository, brokers []string) *OutboxWorker {
 	r := &kafka.Writer{
 		Addr:                   kafka.TCP(brokers...),
 		Topic:                  "wallet.transfers", // The topic we want to publish to!
-		Balancer:               &kafka.LeastBytes{},
+		Balancer:               &kafka.Hash{},
 		AllowAutoTopicCreation: true,
 	}
 	return &OutboxWorker{
-		store:  store,
-		writer: r,
+		store:        store,
+		writer:       r,
+		numOfWorkers: 5,
 	}
 }
 
@@ -48,25 +52,52 @@ func (o *OutboxWorker) ProcessEvents(ctx context.Context) {
 		log.Println("error:", err)
 		return
 	}
+	if len(pendingEvents) == 0 {
+		return
+	}
 
-	// Mark each of the pending event as processed
-	for _, v := range pendingEvents {
-		// Build Kafka message
-		msg := kafka.Message{
-			Key:   []byte(v.AggregateID),
-			Value: v.Payload,
-			Time:  time.Now(),
-		}
+	// Declare buffered channels
+	jobs := make(chan model.OutboxEvents, len(pendingEvents))
 
-		// Write to kafka
-		if err := o.writer.WriteMessages(ctx, msg); err != nil {
-			log.Println("error writing to kafka:", err)
-			continue
-		}
-		if err := o.store.MarkOutboxEventProcessed(ctx, v.ID); err != nil {
-			log.Println("error marking event as processed:", err)
-		} else {
-			log.Printf("🚀 [KAFKA STREAMED] Event %s published & marked PROCESSED!", v.AggregateID)
-		}
+	// Send jobs into buffered channel for fast processing by goroutine workers
+	o.SendJobs(jobs, pendingEvents)
+
+	// Start workers that pull data from channels and write/publish to kafka
+	var wg sync.WaitGroup
+	for i := 0; i < o.numOfWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Read jobs from channel
+			for v := range jobs {
+				// Prepare message to write to Kafka
+				msg := kafka.Message{
+					Key:   []byte(v.AggregateID),
+					Value: v.Payload,
+					Time:  time.Now(),
+				}
+
+				// Write to kafka
+				if err := o.writer.WriteMessages(ctx, msg); err != nil {
+					log.Println("error writing to kafka:", err)
+					continue
+				}
+				// Mark the successful events written to kafka as processed
+				if err := o.store.MarkOutboxEventProcessed(ctx, v.ID); err != nil {
+					log.Println("error marking event as processed:", err)
+				} else {
+					log.Printf("🚀 [KAFKA STREAMED] Event %s published & marked PROCESSED!", v.AggregateID)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func (o *OutboxWorker) SendJobs(sendJobs chan<- model.OutboxEvents, data []model.OutboxEvents) {
+	// Close the channel once the workers have stopped sending data to it
+	defer close(sendJobs)
+	for _, pending := range data {
+		sendJobs <- pending
 	}
 }
