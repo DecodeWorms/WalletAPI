@@ -26,7 +26,7 @@ func NewCacStorage(c *redis.Client) CacStorage {
 }
 
 func (c CacStorage) Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error {
-	return c.store.Set(ctx, key, value, 30*ttl).Err()
+	return c.store.Set(ctx, key, value, ttl).Err()
 }
 
 func (c CacStorage) Get(ctx context.Context, key string) (string, error) {

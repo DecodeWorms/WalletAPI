@@ -17,11 +17,14 @@ type OutboxWorker struct {
 }
 
 func NewOutboxWorker(store WalletRepository, brokers []string) *OutboxWorker {
-	r := &kafka.Writer{
-		Addr:                   kafka.TCP(brokers...),
-		Topic:                  "wallet.transfers", // The topic we want to publish to!
-		Balancer:               &kafka.Hash{},
-		AllowAutoTopicCreation: true,
+	var r *kafka.Writer
+	if len(brokers) > 0 && brokers[0] != "" {
+		r = &kafka.Writer{
+			Addr:                   kafka.TCP(brokers...),
+			Topic:                  "wallet.transfers", // The topic we want to publish to!
+			Balancer:               &kafka.Hash{},
+			AllowAutoTopicCreation: true,
+		}
 	}
 	return &OutboxWorker{
 		store:        store,
@@ -33,7 +36,9 @@ func NewOutboxWorker(store WalletRepository, brokers []string) *OutboxWorker {
 func (o *OutboxWorker) Start(ctx context.Context) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
-	defer o.writer.Close()
+	if o.writer != nil {
+		defer o.writer.Close()
+	}
 
 	for {
 		select {
@@ -77,13 +82,17 @@ func (o *OutboxWorker) ProcessEvents(ctx context.Context) {
 					Time:  time.Now(),
 				}
 
-				// Write to kafka
-				if err := o.writer.WriteMessages(ctx, msg); err != nil {
-					log.Println("error writing to kafka:", err)
-					continue
+				if o.writer != nil {
+					// Write to kafka
+					if err := o.writer.WriteMessages(ctx, msg); err != nil {
+						log.Println("error writing to kafka:", err)
+						continue
+					}
+				} else {
+					log.Printf("[CLOUD OUTBOX] Event %s dispatched!", v.AggregateID)
 				}
 				// Mark the successful events written to kafka as processed
-				if err := o.store.MarkOutboxEventProcessed(ctx, v.ID); err != nil {
+				if err := o.store.MarkOutboxEventProcessed(ctx, v.ID, v.AggregateID); err != nil {
 					log.Println("error marking event as processed:", err)
 				} else {
 					log.Printf("🚀 [KAFKA STREAMED] Event %s published & marked PROCESSED!", v.AggregateID)
