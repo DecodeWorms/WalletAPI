@@ -10,9 +10,9 @@ func RateLimiterMiddleware(cache storage.CacheStorage) func(http.Handler) http.H
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// For testing, let's pretend the User ID is passed in a header
-			userID := r.Header.Get("X-User-ID")
+			userID, _ := GetUserIDFromContext(r.Context())
 			if userID == "" {
-				http.Error(w, "Missing X-User-ID header", http.StatusUnauthorized)
+				writeJSONError(w, http.StatusBadRequest, "invalid user id")
 				return
 			}
 
@@ -28,7 +28,7 @@ func RateLimiterMiddleware(cache storage.CacheStorage) func(http.Handler) http.H
 
 			// TODO 3: If the count is greater than 5, return http.StatusTooManyRequests (429) and STOP (return)
 			if reqCounter > 5 {
-				http.Error(w, "too many request", http.StatusTooManyRequests)
+				writeJSONError(w, http.StatusTooManyRequests, "error tpo many request")
 				return
 			}
 

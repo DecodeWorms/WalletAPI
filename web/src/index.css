@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #060911;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.08) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.07) 0px, transparent 50%);
+    min-height: 100vh;
+  }
+}
+
+.glass-card {
+  background: linear-gradient(145deg, rgba(17, 24, 39, 0.85), rgba(11, 16, 27, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  backdrop-filter: blur(16px);
+}
+
+.wallet-mesh {
+  background:
+    radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.35) 0%, transparent 45%),
+    radial-gradient(circle at 10% 90%, rgba(6, 182, 212, 0.25) 0%, transparent 45%),
+    linear-gradient(135deg, #0b1524 0%, #0d2129 55%, #07131e 100%);
+}
+
+/* Custom thin dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #060911;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}

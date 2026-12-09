@@ -1,2 +1,10 @@
 .env
+.env.*
+!.env.example
+.DS_Store
+*.exe
+*.out
+wallet-api
+web/node_modules/
+web/dist/
 .idea/

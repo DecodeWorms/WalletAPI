@@ -11,7 +11,7 @@ func ExtractIdempotencyKey(cache storage.CacheStorage) func(http.Handler) http.H
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			idKKey := r.Header.Get("X-Idempotency-key")
 			if idKKey == "" {
-				http.Error(w, "Missing X-Idempotency-ID header", http.StatusBadRequest)
+				writeJSONError(w, http.StatusBadRequest, "invalid idempotency key")
 				return
 			}
 
@@ -19,11 +19,11 @@ func ExtractIdempotencyKey(cache storage.CacheStorage) func(http.Handler) http.H
 			idemptKey := "idempotency_key:" + idKKey
 			acquired, err := cache.SetNX(r.Context(), idemptKey, "lock", 24*time.Hour)
 			if err != nil {
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
+				writeJSONError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if !acquired {
-				http.Error(w, "Request conflicts error", http.StatusConflict)
+				writeJSONError(w, http.StatusConflict, "Too many request")
 				return
 			}
 			next.ServeHTTP(w, r)
