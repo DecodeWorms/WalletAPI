@@ -1,10 +1,18 @@
-# Multi-stage production Dockerfile for WalletAPI (Render / Koyeb $0/month tier)
-FROM golang:alpine AS builder
+# Stage 1: Build VaultFlow React + Vite + Tailwind Dashboard
+FROM node:20-alpine AS web-builder
+
+WORKDIR /web
+COPY web/package*.json ./
+RUN npm install
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: Build Go WalletAPI Binary
+FROM golang:alpine AS go-builder
 
 WORKDIR /app
 ENV GOTOOLCHAIN=auto
 
-# Install git and CA certificates for HTTPS (Neon Postgres & Upstash Redis TLS)
 RUN apk add --no-cache ca-certificates tzdata
 
 COPY go.mod go.sum ./
@@ -14,13 +22,14 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/wallet-api ./cmd/main.go
 
-# Tiny runtime image (~15MB)
+# Stage 3: Tiny Unified Production Image (Go API + Built React UI on 1 URL!)
 FROM alpine:3.20
 
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata
 
-COPY --from=builder /app/wallet-api /app/wallet-api
+COPY --from=go-builder /app/wallet-api /app/wallet-api
+COPY --from=web-builder /web/dist /app/web/dist
 
 EXPOSE 8080
 

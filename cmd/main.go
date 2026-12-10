@@ -6,6 +6,7 @@ import (
 	"github.com/rs/cors"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"wallet-api/config"
@@ -96,6 +97,17 @@ func main() {
 	router.Handle("GET /api/v1/transactions", protect(walletHandler.TransactionHistory))
 	router.Handle("GET /api/v1/transfers", protect(walletHandler.ListTransfer))
 	router.Handle("GET /api/v1/transfers/{ref}", protect(walletHandler.TrackTransfer))
+
+	// Serve built VaultFlow React Dashboard (./web/dist) on the same domain
+	staticDir := "./web/dist"
+	fileServer := http.FileServer(http.Dir(staticDir))
+	router.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := os.Stat(staticDir + r.URL.Path); os.IsNotExist(err) {
+			http.ServeFile(w, r, staticDir+"/index.html")
+			return
+		}
+		fileServer.ServeHTTP(w, r)
+	})
 
 	// Config CORS so that the browser allows FE application request
 	c := cors.New(cors.Options{
