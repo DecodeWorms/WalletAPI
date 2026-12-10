@@ -1,4 +1,8 @@
-const RAW_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const DEFAULT_BASE =
+  typeof window !== 'undefined' && window.location.port === '5173'
+    ? 'http://localhost:8080'
+    : ''
+const RAW_BASE = import.meta.env.VITE_API_URL ?? DEFAULT_BASE
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, '')
 
 const TOKEN_KEY = 'vaultflow_jwt_token'
